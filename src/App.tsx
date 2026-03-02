@@ -1,80 +1,101 @@
 import type { FormEvent } from "react";
 import { useEffect, useMemo, useState } from "react";
+import {
+  AnrenGuidanceTooltips,
+  hasAnrenGuidanceBeenSeen,
+} from "./components/AnrenGuidanceTooltips";
 import { callIntakeApi } from "./shared/intakeApi";
 import {
   createIntakeFallback,
   createTasks,
-  fetchTasksForThisWeek,
-  fetchTasksForToday,
+  fetchRecentIntakeItems,
   hasSupabaseConfig,
+  type IntakeItem,
   type Task as SupabaseTask,
 } from "./shared/supabaseClient";
 import { getCurrentUserId } from "./shared/config";
 import "./App.css";
 
-type DisplayTask = {
-  id: string;
-  title: string;
-  notes?: string;
-  dueLabel: string;
-  chip?: string;
-  statusLabel?: string;
-};
-
-const todayMockTasks: DisplayTask[] = [
-  {
-    id: "today-1",
-    title: "Confirm summer camp dates",
-    notes: "Check email from Redwood Camp about week preferences.",
-    dueLabel: "Gentle nudge for today",
-    chip: "Kids",
-    statusLabel: "Not started",
-  },
-  {
-    id: "today-2",
-    title: "Text Mia about her week",
-    notes: "You wanted to check in after her presentation.",
-    dueLabel: "Tonight is perfect",
-    chip: "Friends",
-    statusLabel: "Open",
-  },
-];
-
-const weekMockTasks: DisplayTask[] = [
-  {
-    id: "week-1",
-    title: "Book flights for fall break",
-    notes: "Hold a few options so prices don't creep up.",
-    dueLabel: "Gently soon · This week",
-    chip: "Family",
-    statusLabel: "Planning",
-  },
-  {
-    id: "week-2",
-    title: "Schedule annual checkup",
-    notes: "Pick a morning that feels spacious, not rushed.",
-    dueLabel: "Any calm morning this week",
-    chip: "You",
-    statusLabel: "Open",
-  },
-];
-
 type CaptureStatus = "idle" | "saving" | "saved";
 type DataStatus = "idle" | "loading" | "ready";
 
+type RestingHereItem = {
+  id: string;
+  title: string;
+  body: string;
+  createdAtLabel: string;
+  sourceLabel: string;
+};
+
+/** Tiny source label for display: gmail, calendar, or domain. */
+function getSourceLabel(item: IntakeItem): string {
+  const url = item.source_url || "";
+  const title = (item.source_title || "").toLowerCase();
+  if (url.includes("mail.google.com") || title.includes("gmail") || title.includes("inbox"))
+    return "Gmail";
+  if (url.includes("calendar.google.com") || title.includes("calendar"))
+    return "Calendar";
+  if (url) {
+    try {
+      const host = new URL(url).hostname.replace(/^www\./, "");
+      return host.split(".").slice(-2).join(".") || "Saved";
+    } catch {
+      return "Saved";
+    }
+  }
+  return "Side panel";
+}
+
+function mapIntakeToResting(item: IntakeItem): RestingHereItem {
+  const raw = item.raw_text || "";
+  const [firstLine, ...rest] = raw.split("\n");
+  const title = firstLine.trim() || "Untitled note";
+  const body = rest.join("\n").trim() || raw;
+
+  let createdAtLabel = "Just now";
+  if (item.created_at) {
+    const created = new Date(item.created_at);
+    const today = new Date();
+    const isToday =
+      created.getFullYear() === today.getFullYear() &&
+      created.getMonth() === today.getMonth() &&
+      created.getDate() === today.getDate();
+    if (isToday) {
+      createdAtLabel = "Added today";
+    } else {
+      createdAtLabel = created.toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+      });
+    }
+  }
+
+  return {
+    id: item.id,
+    title,
+    body,
+    createdAtLabel,
+    sourceLabel: getSourceLabel(item),
+  };
+}
+
 function App() {
-  const [captureText, setCaptureText] = useState("");
   const [status, setStatus] = useState<CaptureStatus>("idle");
   const hasSupabase = hasSupabaseConfig();
   const [dataStatus, setDataStatus] = useState<DataStatus>(
     hasSupabase ? "idle" : "ready",
   );
-  const [todayTasks, setTodayTasks] = useState<DisplayTask[]>(
-    hasSupabase ? [] : todayMockTasks,
-  );
-  const [weekTasks, setWeekTasks] = useState<DisplayTask[]>(
-    hasSupabase ? [] : weekMockTasks,
-  );
+  const [restingItems, setRestingItems] = useState<RestingHereItem[]>([]);
+  const [previewText, setPreviewText] = useState("");
+  const [sourceUrl, setSourceUrl] = useState<string | null>(null);
+  const [sourceTitle, setSourceTitle] = useState<string | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const [guidanceSeen, setGuidanceSeen] = useState(true);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    hasAnrenGuidanceBeenSeen().then((seen) => setGuidanceSeen(seen));
+  }, []);
 
   const isSubmitting = status === "saving";
 
@@ -89,6 +110,52 @@ function App() {
   }, [status]);
 
   useEffect(() => {
+    const chromeAny = (window as unknown as { chrome?: unknown }).chrome as
+      | {
+          storage?: {
+            local?: {
+              get: (
+                keys: string | string[] | Record<string, unknown>,
+                callback: (items: Record<string, unknown>) => void,
+              ) => void;
+              remove?: (keys: string | string[]) => void;
+            };
+          };
+        }
+      | undefined;
+
+    if (!chromeAny?.storage?.local) {
+      return;
+    }
+
+    chromeAny.storage.local.get("anren_panel_context", (items) => {
+      const raw = items.anren_panel_context as
+        | {
+            pageTitle?: string;
+            pageUrl?: string;
+            selectedText?: string;
+          }
+        | undefined;
+
+      if (!raw) return;
+
+      const { pageTitle, pageUrl, selectedText } = raw;
+
+      if (selectedText && selectedText.trim()) {
+        setPreviewText(selectedText.trim());
+      } else if (pageTitle || pageUrl) {
+        setPreviewText([pageTitle, pageUrl].filter(Boolean).join("\n"));
+      }
+      if (pageUrl) setSourceUrl(pageUrl);
+      if (pageTitle) setSourceTitle(pageTitle);
+
+      if (chromeAny.storage?.local?.remove) {
+        chromeAny.storage.local.remove("anren_panel_context");
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     if (!hasSupabase) return;
 
     let cancelled = false;
@@ -97,42 +164,13 @@ function App() {
     async function load() {
       try {
         setDataStatus("loading");
-        const [today, week] = await Promise.all([
-          fetchTasksForToday(userId),
-          fetchTasksForThisWeek(userId),
-        ]);
+        const intake = await fetchRecentIntakeItems(userId);
         if (cancelled) return;
-
-        const mapToDisplay = (task: SupabaseTask): DisplayTask => {
-          let dueLabel = "Whenever it feels right";
-          if (task.scope === "today") {
-            dueLabel = "Gentle nudge for today";
-          } else if (task.scope === "week") {
-            dueLabel = "Any time this week";
-          }
-
-          let statusLabel: string | undefined;
-          if (task.status === "in_progress") statusLabel = "In progress";
-          else if (task.status === "done") statusLabel = "Done";
-          else if (task.status === "open" || !task.status)
-            statusLabel = "Open";
-
-          return {
-            id: task.id,
-            title: task.title,
-            notes: task.notes ?? undefined,
-            dueLabel,
-            statusLabel,
-          };
-        };
-
-        setTodayTasks(today.map(mapToDisplay));
-        setWeekTasks(week.map(mapToDisplay));
+        setRestingItems(intake.map(mapIntakeToResting));
         setDataStatus("ready");
       } catch {
         if (cancelled) return;
-        setTodayTasks(todayMockTasks);
-        setWeekTasks(weekMockTasks);
+        setRestingItems([]);
         setDataStatus("ready");
       }
     }
@@ -146,81 +184,66 @@ function App() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const trimmed = captureText.trim();
-    if (!trimmed) return;
+    const rawText = [previewText, noteText.trim()].filter(Boolean).join("\n\n");
+    if (!rawText.trim()) return;
 
     setStatus("saving");
+    setSaveError(null);
 
     const userId = getCurrentUserId();
     const timestamp = new Date().toISOString();
 
+    const sourceOptions =
+      sourceUrl || sourceTitle
+        ? {
+            source_url: sourceUrl ?? undefined,
+            source_title: sourceTitle ?? undefined,
+          }
+        : undefined;
+
     try {
       const apiResult = await callIntakeApi({
         userId,
-        rawText: trimmed,
+        rawText: rawText.trim(),
         source: "chrome_side_panel",
         timestamp,
       });
 
       if ("tasks" in apiResult && apiResult.tasks.length > 0) {
-        const created = await createTasks(
+        await createTasks(
           userId,
           apiResult.tasks as Omit<
             SupabaseTask,
             "id" | "user_id" | "created_at"
           >[],
         );
-
-        const toDisplay = (created.length ? created : apiResult.tasks).map(
-          (task) => {
-            const full =
-              "id" in task
-                ? (task as SupabaseTask)
-                : ({
-                    ...task,
-                    id: crypto.randomUUID(),
-                    user_id: userId,
-                  } as SupabaseTask);
-
-            let dueLabel = "Whenever it feels right";
-            if (full.scope === "today") {
-              dueLabel = "Gentle nudge for today";
-            } else if (full.scope === "week") {
-              dueLabel = "Any time this week";
-            }
-
-            let statusLabel: string | undefined;
-            if (full.status === "in_progress") statusLabel = "In progress";
-            else if (full.status === "done") statusLabel = "Done";
-            else if (full.status === "open" || !full.status)
-              statusLabel = "Open";
-
-            return {
-              id: full.id,
-              title: full.title,
-              notes: full.notes ?? undefined,
-              dueLabel,
-              statusLabel,
-            } satisfies DisplayTask;
-          },
-        );
-
-        if (toDisplay.length) {
-          setTodayTasks((current) => [...toDisplay, ...current]);
-        }
-      } else {
-        await createIntakeFallback(userId, trimmed);
       }
     } catch {
-      await createIntakeFallback(userId, trimmed);
+      // Swallow intake API errors; we always fall back to storing the raw text.
     }
 
-    setStatus("saved");
-    setCaptureText("");
+    const created = await createIntakeFallback(
+      userId,
+      rawText.trim(),
+      sourceOptions,
+    );
 
-    window.setTimeout(() => {
+    if (created) {
+      setRestingItems((current) => [mapIntakeToResting(created), ...current]);
+      setStatus("saved");
+      setPreviewText("");
+      setSourceUrl(null);
+      setSourceTitle(null);
+      setNoteText("");
+      window.setTimeout(() => setStatus("idle"), 1600);
+    } else {
       setStatus("idle");
-    }, 1600);
+      setSaveError(
+        hasSupabase
+          ? "Couldn’t save — check the browser console for details, and that your Supabase table and RLS policies allow inserts."
+          : "Supabase isn’t configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your .env and rebuild.",
+      );
+    }
   };
 
   return (
@@ -228,124 +251,105 @@ function App() {
       <header className="anren-panel-header">
         <div className="anren-panel-title">
           <span className="anren-panel-title-label">Anren</span>
-          <h1 className="anren-panel-title-heading">
-            Where the mental load rests.
-          </h1>
         </div>
-        <p className="anren-panel-subcopy">
-          A calm side panel beside your calendar that remembers the household
-          details, so you don&apos;t have to.
-        </p>
       </header>
 
       <main className="anren-panel-main">
-        {hasSupabase && dataStatus === "loading" && (
-          <p className="reassuring-text">
-            Gathering what you&apos;re already holding for today…
-          </p>
+        {dataStatus === "ready" && restingItems.length === 0 && !guidanceSeen && (
+          <section className="anren-section anren-guidance-section">
+            <AnrenGuidanceTooltips
+              isOpen={true}
+              onClose={() => setGuidanceSeen(true)}
+            />
+          </section>
         )}
-        {hasSupabase &&
-          dataStatus === "ready" &&
-          todayTasks.length === 0 &&
-          weekTasks.length === 0 && (
-            <p className="reassuring-text">
-              You&apos;re all caught up. Anything new you tell me here will be
-              saved for you.
-            </p>
-          )}
-        {!hasSupabase && (
-          <p className="reassuring-text">
-            These are gentle example cards. Once Supabase is connected, this
-            will reflect your real household tasks.
-          </p>
-        )}
-        <section className="anren-section">
-          <div className="anren-section-header">
-            <span className="anren-section-title">Today</span>
-            <span className="anren-section-subtle-meta">
-              Gentle priorities for the day
-            </span>
-          </div>
-          <ul className="task-list">
-            {todayTasks.map((task) => (
-              <li key={task.id} className="task-card">
-                <div className="task-title-row">
-                  <span className="task-title">{task.title}</span>
-                  {task.chip ? (
-                    <span className="task-chip">{task.chip}</span>
-                  ) : null}
-                </div>
-                {task.notes ? (
-                  <p className="task-subcopy">{task.notes}</p>
-                ) : null}
-                <div className="task-meta-row">
-                  <span className="task-due">{task.dueLabel}</span>
-                  {task.statusLabel ? (
-                    <span className="task-status-pill">{task.statusLabel}</span>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
 
-        <section className="anren-section">
+        <section className="anren-section anren-intake-section">
           <div className="anren-section-header">
-            <span className="anren-section-title">This week</span>
-            <span className="anren-section-subtle-meta">
-              Things future you will appreciate
-            </span>
+            <span className="anren-section-title">Intake</span>
           </div>
-          <ul className="task-list">
-            {weekTasks.map((task) => (
-              <li key={task.id} className="task-card">
-                <div className="task-title-row">
-                  <span className="task-title">{task.title}</span>
-                  {task.chip ? (
-                    <span className="task-chip">{task.chip}</span>
-                  ) : null}
-                </div>
-                {task.notes ? (
-                  <p className="task-subcopy">{task.notes}</p>
-                ) : null}
-                <div className="task-meta-row">
-                  <span className="task-due">{task.dueLabel}</span>
-                  {task.statusLabel ? (
-                    <span className="task-status-pill">{task.statusLabel}</span>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </main>
-
-      <footer className="anren-panel-footer">
-        <form className="capture-form" onSubmit={handleSubmit}>
-          <span className="capture-label">Intake</span>
-          <div className="capture-row">
+          <form className="capture-form" onSubmit={handleSubmit}>
+            <div className="intake-preview">
+              {previewText ? (
+                <p className="intake-preview-text">{previewText}</p>
+              ) : (
+                <p className="intake-preview-placeholder">
+                  Open from Gmail or Calendar and use the Anren icon to capture
+                  a selection or the page.
+                </p>
+              )}
+            </div>
+            <label htmlFor="intake-note" className="visually-hidden">
+              Add a note
+            </label>
             <textarea
-              id="capture-input"
-              className="capture-input"
-              placeholder="Tell me everything that’s tumbling around in your head for this week…"
-              value={captureText}
-              onChange={(event) => setCaptureText(event.target.value)}
+              id="intake-note"
+              className="intake-note-input"
+              placeholder="Add a note…"
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
               disabled={isSubmitting}
+              rows={4}
             />
             <button
               type="submit"
-              className="capture-button"
-              disabled={isSubmitting || !captureText.trim()}
+              className="capture-button capture-button-primary"
+              disabled={isSubmitting || !(previewText.trim() || noteText.trim())}
             >
               Hold this
             </button>
+            {saveError && (
+              <p className="capture-status capture-error" role="alert">
+                {saveError}
+              </p>
+            )}
+            <p className="capture-status">{statusMessage}</p>
+            {!hasSupabase && (
+              <p className="capture-status anren-supabase-notice">
+                Supabase not configured — items won’t be saved until you add
+                VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY and rebuild.
+              </p>
+            )}
+          </form>
+        </section>
+
+        <section className="anren-section">
+          <div className="anren-section-header">
+            <span className="anren-section-title">Resting here</span>
           </div>
-          <p className="capture-status">{statusMessage}</p>
-        </form>
-      </footer>
+          <ul className="task-list">
+            {restingItems.map((item) => (
+              <li key={item.id} className="task-card resting-item">
+                <div className="task-title-row">
+                  <span className="task-title">{item.title}</span>
+                  <span className="resting-item-source">{item.sourceLabel}</span>
+                  <span
+                    className="resting-item-calendar"
+                    title="Coming soon"
+                    aria-hidden
+                  >
+                    📅
+                  </span>
+                </div>
+                {item.body ? (
+                  <p className="task-subcopy">{item.body}</p>
+                ) : null}
+                <div className="task-meta-row">
+                  <span className="task-due">{item.createdAtLabel}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {hasSupabase && dataStatus === "loading" && (
+          <p className="reassuring-text">
+            Gathering what you&apos;re already holding…
+          </p>
+        )}
+      </main>
     </div>
   );
 }
 
 export default App;
-

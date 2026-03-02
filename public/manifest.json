@@ -14,7 +14,8 @@
   },
   "permissions": [
     "sidePanel",
-    "storage"
+    "storage",
+    "scripting"
   ],
   "host_permissions": [
     "https://calendar.google.com/*",

@@ -34,6 +34,8 @@ export type IntakeItem = {
   raw_text: string;
   source: "chrome_side_panel";
   created_at?: string;
+  source_url?: string | null;
+  source_title?: string | null;
 };
 
 let client: SupabaseClient | null = null;
@@ -52,6 +54,29 @@ function getClient(): SupabaseClient | null {
     });
   }
   return client;
+}
+
+export async function fetchRecentIntakeItems(
+  userId: UserId,
+  limit = 20,
+): Promise<IntakeItem[]> {
+  const supabase = getClient();
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from("intake_items")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    // eslint-disable-next-line no-console
+    console.error("[Anren] failed to fetch intake items", error);
+    return [];
+  }
+
+  return (data as IntakeItem[]) ?? [];
 }
 
 export async function fetchTasksForToday(userId: UserId): Promise<Task[]> {
@@ -151,26 +176,59 @@ export async function createTasks(
 export async function createIntakeFallback(
   userId: UserId,
   rawText: string,
+  options?: { source_url?: string; source_title?: string },
 ): Promise<IntakeItem | null> {
   const supabase = getClient();
-  if (!supabase) return null;
-
-  const { data, error } = await supabase
-    .from("intake_items")
-    .insert({
-      user_id: userId,
-      raw_text: rawText,
-      source: "chrome_side_panel",
-    })
-    .select("*")
-    .single();
-
-  if (error) {
+  if (!supabase) {
     // eslint-disable-next-line no-console
-    console.error("[Anren] failed to create intake item", error);
+    console.warn("[Anren] Cannot save: Supabase URL or anon key is missing.");
     return null;
   }
 
-  return data as IntakeItem;
+  // Base payload: only columns that exist in the minimal schema (no source_url/source_title
+  // unless your table has them). Supabase returns an error if we insert unknown columns.
+  const basePayload = {
+    user_id: userId,
+    raw_text: rawText,
+    source: "chrome_side_panel" as const,
+  };
+
+  // Try with optional columns first; if that fails (e.g. column doesn't exist), retry without.
+  const payloadWithSource: Record<string, unknown> = { ...basePayload };
+  if (options?.source_url != null) payloadWithSource.source_url = options.source_url;
+  if (options?.source_title != null) payloadWithSource.source_title = options.source_title;
+
+  const { data: dataWith, error: errorWith } = await supabase
+    .from("intake_items")
+    .insert(payloadWithSource)
+    .select("*")
+    .single();
+
+  if (!errorWith && dataWith) {
+    return dataWith as IntakeItem;
+  }
+
+  // If error might be due to missing columns (e.g. source_url/source_title), retry with base only.
+  const isColumnError =
+    errorWith?.code === "42703" ||
+    (errorWith?.message && /column .* does not exist/i.test(errorWith.message));
+
+  if (isColumnError && (options?.source_url != null || options?.source_title != null)) {
+    const { data: dataBase, error: errorBase } = await supabase
+      .from("intake_items")
+      .insert(basePayload)
+      .select("*")
+      .single();
+    if (!errorBase && dataBase) {
+      return dataBase as IntakeItem;
+    }
+    // eslint-disable-next-line no-console
+    console.error("[Anren] failed to create intake item (base)", errorBase);
+    return null;
+  }
+
+  // eslint-disable-next-line no-console
+  console.error("[Anren] failed to create intake item", errorWith);
+  return null;
 }
 

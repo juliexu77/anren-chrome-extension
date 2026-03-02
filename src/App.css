@@ -76,6 +76,101 @@
   color: hsl(var(--text-muted));
 }
 
+.anren-intake-section .capture-form {
+  gap: 8px;
+}
+
+.intake-preview {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: hsl(var(--surface));
+  border: 1px solid hsl(var(--divider));
+  min-height: 44px;
+}
+
+.intake-preview-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: hsl(var(--text));
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.intake-preview-placeholder {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: hsl(var(--text-muted));
+}
+
+.intake-note-input {
+  width: 100%;
+  padding: 10px 10px;
+  border-radius: 8px;
+  border: 1px solid hsl(var(--divider));
+  background: hsl(var(--surface));
+  color: hsl(var(--text));
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  min-height: 92px;
+  resize: vertical;
+}
+
+.intake-note-input::placeholder {
+  color: hsl(var(--text-muted));
+}
+
+.intake-note-input:focus-visible {
+  outline: none;
+  border-color: hsl(var(--accent-1));
+}
+
+.capture-button-primary {
+  margin-top: 2px;
+  padding: 10px 16px;
+  font-size: 13px;
+}
+
+.guidance-heading {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 1.25;
+  font-weight: 500;
+  color: hsl(var(--text));
+  margin-top: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.resting-item .task-title-row {
+  flex-wrap: wrap;
+}
+
+.resting-item-source {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: hsl(var(--text-muted));
+}
+
+.resting-item-calendar {
+  font-size: 12px;
+  opacity: 0.5;
+  cursor: default;
+}
+
 .task-list {
   list-style: none;
   margin: 0;
@@ -229,5 +324,153 @@
 .capture-status {
   font-size: 11px;
   color: hsl(var(--text-secondary));
+}
+
+.capture-error {
+  color: hsl(0 60% 50%);
+}
+
+.anren-supabase-notice {
+  color: hsl(var(--text-muted));
+  font-style: italic;
+}
+
+/* Guidance tooltips (Tribe-style) */
+.anren-guidance-wrapper {
+  width: 100%;
+}
+
+.anren-guidance-card {
+  position: relative;
+  padding: 16px 20px 14px;
+  padding-right: 36px;
+  border-radius: 16px;
+  background: hsl(var(--card-bg));
+  border: 1px solid hsl(var(--card-border));
+  box-shadow: 0 4px 20px var(--card-shadow);
+}
+
+.anren-guidance-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 6px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: hsl(var(--text-muted));
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s, color 0.2s;
+}
+
+.anren-guidance-close:hover {
+  background: hsl(var(--text) / 0.1);
+  color: hsl(var(--text));
+}
+
+.anren-guidance-close-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.anren-guidance-icon {
+  font-size: 1.5rem;
+  margin-bottom: 8px;
+  color: hsl(var(--accent-1));
+}
+
+.anren-guidance-title {
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-weight: 500;
+  color: hsl(var(--text));
+  margin: 0 0 6px;
+  line-height: 1.3;
+}
+
+.anren-guidance-content {
+  font-family: var(--font-serif);
+  font-size: 12px;
+  color: hsl(var(--text-secondary));
+  line-height: 1.5;
+  margin: 0;
+  padding-right: 4px;
+}
+
+.anren-guidance-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid hsl(var(--divider) / 0.5);
+}
+
+.anren-guidance-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.anren-guidance-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: hsl(var(--text-muted) / 0.3);
+  transition: background 0.2s;
+}
+
+.anren-guidance-dot-active {
+  background: hsl(var(--accent-1));
+}
+
+.anren-guidance-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.anren-guidance-prev,
+.anren-guidance-next {
+  padding: 6px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: hsl(var(--text-muted));
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s, color 0.2s;
+}
+
+.anren-guidance-prev:hover,
+.anren-guidance-next:hover {
+  background: hsl(var(--text) / 0.1);
+  color: hsl(var(--text));
+}
+
+.anren-guidance-next {
+  padding: 6px 12px;
+  gap: 4px;
+  background: hsl(var(--accent-1) / 0.2);
+  color: hsl(var(--accent-1));
+}
+
+.anren-guidance-next:hover {
+  background: hsl(var(--accent-1) / 0.3);
+}
+
+.anren-guidance-next-text {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.anren-guidance-chevron {
+  width: 14px;
+  height: 14px;
 }
 
